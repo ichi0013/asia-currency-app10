@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>アジア円換算</title>
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#3b82f6">
+
+    <!-- Web App Manifest (Chromeロゴを消すための設定) -->
+    <script>
+        (function() {
+            const manifestData = {
+                "name": "アジア円換算アプリ",
+                "short_name": "円換算",
+                "start_url": "./index.html",
+                "display": "standalone",
+                "background_color": "#ffffff",
+                "theme_color": "#3b82f6",
+                "icons": [
+                    {
+                        "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzNiODJmNiIvPjx0ZXh0IHk9IjU4IiBmb250LXNpemU9IjYwIiB4PSI1MCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0id2hpdGUiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXdlaWdodD0iYm9sZCI+wqU8L3RleHQ+PC9zdmc+",
+                        "sizes": "512x512",
+                        "type": "image/svg+xml",
+                        "purpose": "any maskable"
+                    }
+                ]
+            };
+            const manifestBlob = new Blob([JSON.stringify(manifestData)], {type: 'application/json'});
+            const manifestLink = document.createElement('link');
+            manifestLink.rel = 'manifest';
+            manifestLink.href = URL.createObjectURL(manifestBlob);
+            document.head.appendChild(manifestLink);
+        })();
+    </script>
+
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 fill=%22%233b82f6%22/><text y=%2258%22 font-size=%2260%22 x=%2250%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22sans-serif%22 font-weight=%22bold%22>¥</text></svg>">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 fill=%22%233b82f6%22/><text y=%2258%22 font-size=%2260%22 x=%2250%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22sans-serif%22 font-weight=%22bold%22>¥</text></svg>">
+
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body { font-family: sans-serif; -webkit-user-select: none; user-select: none; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center">
+    <div id="root" class="w-full max-w-md"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // サービスワーカーの登録 (変数名の衝突を避けるため即時実行関数を使用)
+        (function() {
+            if ('serviceWorker' in navigator) {
+                const swContent = `
+                    self.addEventListener('install', e => self.skipWaiting());
+                    self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+                    self.addEventListener('fetch', e => e.respondWith(fetch(e.request).catch(() => {})));
+                `;
+                const swBlob = new Blob([swContent], { type: 'application/javascript' });
+                navigator.serviceWorker.register(URL.createObjectURL(swBlob))
+                    .catch(err => console.log('SW registration failed:', err));
+            }
+        })();
+
+        const App = () => {
+            const [deferredPrompt, setDeferredPrompt] = useState(null);
+            const [amount, setAmount] = useState(1);
+            const [from, setFrom] = useState('USD');
+            const [to, setTo] = useState('JPY');
+            const [rate, setRate] = useState(150);
+
+            useEffect(() => {
+                const handleBeforeInstallPrompt = (e) => {
+                    e.preventDefault();
+                    setDeferredPrompt(e);
+                };
+
+                window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+                
+                // 初回読み込み
+                updateRate();
+                
+                setTimeout(() => lucide.createIcons(), 100);
+
+                return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+            }, [from, to]);
+
+            const updateRate = () => {
+                fetch(`https://open.er-api.com/v6/latest/${from}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data && data.rates) {
+                            setRate(data.rates[to] || 150);
+                        }
+                    })
+                    .catch(err => console.error("Rate fetch error:", err));
+            };
+
+            const installApp = async () => {
+                if (!deferredPrompt) return;
+                deferredPrompt.prompt();
+                const { outcome } = await deferredPrompt.userChoice;
+                if (outcome === 'accepted') setDeferredPrompt(null);
+            };
+
+            return (
+                <div className="bg-white shadow-2xl rounded-[3rem] overflow-hidden m-4 border-8 border-gray-800">
+                    <div className="bg-blue-600 p-8 text-white text-center">
+                        <h1 className="text-2xl font-bold italic tracking-tighter">Asia Exchange</h1>
+                        <p className="text-xs opacity-75">Traveler's Smart Tool</p>
+                    </div>
+
+                    <div className="p-8 space-y-8">
+                        {deferredPrompt && (
+                            <button 
+                                onClick={installApp}
+                                className="w-full bg-yellow-400 text-yellow-900 font-bold py-3 rounded-xl shadow-lg flex items-center justify-center gap-2 animate-bounce"
+                            >
+                                <i data-lucide="download"></i>
+                                アプリとしてインストール
+                            </button>
+                        )}
+
+                        <div className="space-y-2">
+                            <label className="text-xs font-bold text-gray-400 uppercase">Amount</label>
+                            <input 
+                                type="number" 
+                                value={amount} 
+                                onChange={e => setAmount(e.target.value)}
+                                className="w-full text-5xl font-black outline-none"
+                            />
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                            <select value={from} onChange={e => setFrom(e.target.value)} className="bg-gray-100 p-3 rounded-lg font-bold flex-1 outline-none">
+                                <option value="USD">USD 米ドル</option>
+                                <option value="JPY">JPY 日本円</option>
+                                <option value="KRW">KRW ウォン</option>
+                                <option value="EUR">EUR ユーロ</option>
+                                <option value="THB">THB バーツ</option>
+                            </select>
+                            <i data-lucide="arrow-right" className="text-blue-500"></i>
+                            <select value={to} onChange={e => setTo(e.target.value)} className="bg-gray-100 p-3 rounded-lg font-bold flex-1 outline-none">
+                                <option value="JPY">JPY 日本円</option>
+                                <option value="USD">USD 米ドル</option>
+                                <option value="KRW">KRW ウォン</option>
+                                <option value="EUR">EUR ユーロ</option>
+                                <option value="THB">THB バーツ</option>
+                            </select>
+                        </div>
+
+                        <div className="bg-blue-50 rounded-3xl p-8 text-center border-2 border-blue-100">
+                            <p className="text-xs text-blue-400 font-bold uppercase mb-2">Converted Result</p>
+                            <div className="text-5xl font-black text-gray-800 tracking-tighter">
+                                {(amount * rate).toLocaleString(undefined, {maximumFractionDigits:2})}
+                                <span className="text-lg ml-2 text-blue-600">{to}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
